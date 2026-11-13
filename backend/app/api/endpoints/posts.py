@@ -134,6 +134,10 @@ async def publish_post_now(post_id: int, db: AsyncSession = Depends(get_db)):
         post.posted_at = datetime.utcnow()
     else:
         post.status = PostStatus.FAILED
+        post.updated_at = datetime.utcnow()
+        # Commit before raising: get_db rolls back on any exception, which
+        # would otherwise discard the FAILED status.
+        await db.commit()
         raise HTTPException(status_code=500, detail=reddit_result.get("error", "Failed to post"))
 
     await db.flush()

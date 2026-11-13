@@ -117,6 +117,9 @@ async def publish_comment_now(comment_id: int, db: AsyncSession = Depends(get_db
         comment.posted_at = datetime.utcnow()
     else:
         comment.status = CommentStatus.FAILED
+        # Commit before raising: get_db rolls back on any exception, which
+        # would otherwise discard the FAILED status.
+        await db.commit()
         raise HTTPException(status_code=500, detail=reddit_result.get("error", "Failed to comment"))
 
     await db.flush()
