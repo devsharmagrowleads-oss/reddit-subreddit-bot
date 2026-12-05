@@ -27,9 +27,13 @@ async def list_settings(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Setting).order_by(Setting.key))
     settings = result.scalars().all()
 
-    # Initialize defaults if empty
-    if not settings:
-        for key, conf in DEFAULT_SETTINGS.items():
+    # Initialize any missing defaults. The table can be partly filled, e.g. when
+    # the kill switch created "bot_active" before settings were first listed.
+    existing_keys = {s.key for s in settings}
+    missing_keys = [key for key in DEFAULT_SETTINGS if key not in existing_keys]
+    if missing_keys:
+        for key in missing_keys:
+            conf = DEFAULT_SETTINGS[key]
             setting = Setting(key=key, value=conf["value"], description=conf["description"])
             db.add(setting)
         await db.flush()
