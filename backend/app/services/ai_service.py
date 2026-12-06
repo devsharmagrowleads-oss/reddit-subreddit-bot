@@ -7,6 +7,35 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+def parse_post_list(text: str) -> List[Dict[str, str]]:
+    """Extract the JSON array of posts from a model reply.
+
+    Entries that are not objects with non-empty string "title" and "body"
+    are dropped, so one malformed item cannot fail the whole batch.
+    """
+    start = text.find("[")
+    end = text.rfind("]") + 1
+    if start == -1 or end <= start:
+        return []
+    items = json.loads(text[start:end])
+    if not isinstance(items, list):
+        return []
+
+    posts = []
+    for item in items:
+        if (
+            isinstance(item, dict)
+            and isinstance(item.get("title"), str)
+            and item["title"].strip()
+            and isinstance(item.get("body"), str)
+            and item["body"].strip()
+        ):
+            posts.append(item)
+        else:
+            logger.warning(f"Skipping malformed AI post entry: {item!r:.200}")
+    return posts
+
+
 class AIService:
     def __init__(self):
         self.client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
@@ -137,12 +166,7 @@ Return a JSON array of posts:
                 max_tokens=3000,
                 messages=[{"role": "user", "content": prompt}],
             )
-            text = response.content[0].text
-            start = text.find("[")
-            end = text.rfind("]") + 1
-            if start != -1 and end > start:
-                return json.loads(text[start:end])
-            return []
+            return parse_post_list(response.content[0].text)
 
         except Exception as e:
             logger.error(f"AI RSS post generation failed: {e}")
@@ -170,12 +194,7 @@ Return a JSON array:
                 max_tokens=3000,
                 messages=[{"role": "user", "content": prompt}],
             )
-            text = response.content[0].text
-            start = text.find("[")
-            end = text.rfind("]") + 1
-            if start != -1 and end > start:
-                return json.loads(text[start:end])
-            return []
+            return parse_post_list(response.content[0].text)
 
         except Exception as e:
             logger.error(f"AI trend post generation failed: {e}")
