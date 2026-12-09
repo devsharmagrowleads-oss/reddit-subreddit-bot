@@ -21,6 +21,17 @@ DEFAULT_SETTINGS = {
     "posting_hours_end": {"value": "22", "description": "End hour for posting (24h format, UTC)"},
 }
 
+# Settings whose value the worker tasks parse with int(). An unparsable value
+# would raise uncaught inside a Celery task and silently stop that task from
+# ever running again, so reject it here instead.
+NUMERIC_SETTINGS = {
+    "posts_per_day",
+    "min_comment_delay_minutes",
+    "max_comment_delay_minutes",
+    "posting_hours_start",
+    "posting_hours_end",
+}
+
 
 @router.get("", response_model=List[SettingResponse])
 async def list_settings(db: AsyncSession = Depends(get_db)):
@@ -58,6 +69,13 @@ async def update_setting(key: str, data: SettingUpdate, db: AsyncSession = Depen
     setting = result.scalar_one_or_none()
     if not setting:
         raise HTTPException(status_code=404, detail=f"Setting '{key}' not found")
+
+    if key in NUMERIC_SETTINGS:
+        try:
+            int(data.value)
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Setting '{key}' must be an integer")
+
     setting.value = data.value
     await db.flush()
     await db.refresh(setting)
