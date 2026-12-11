@@ -1,6 +1,6 @@
 import random
 import logging
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from app.workers.celery_app import celery_app
@@ -151,6 +151,8 @@ def scan_and_generate_comments_task():
 
         auto_approve = get_setting_value(session, "auto_approve_comments", "false") == "true"
         style = get_setting_value(session, "comment_style", "mixed")
+        min_delay = int(get_setting_value(session, "min_comment_delay_minutes", "5"))
+        max_delay = int(get_setting_value(session, "max_comment_delay_minutes", "30"))
 
         unreplied = reddit_service.get_posts_needing_replies(settings.REDDIT_USERNAME)
 
@@ -169,6 +171,7 @@ def scan_and_generate_comments_task():
                     target_reddit_post_id=post["id"],
                     target_post_title=post["title"],
                     target_post_author=post["author"],
+                    scheduled_at=datetime.utcnow() + timedelta(minutes=random.randint(min_delay, max_delay)),
                 )
                 session.add(comment)
                 generated += 1
@@ -187,11 +190,12 @@ def publish_approved_comments_task():
         if not is_bot_active(session):
             return
 
-        min_delay = int(get_setting_value(session, "min_comment_delay_minutes", "5"))
-        max_delay = int(get_setting_value(session, "max_comment_delay_minutes", "30"))
-
+        now = datetime.utcnow()
         approved = session.execute(
-            select(Comment).where(Comment.status == CommentStatus.APPROVED).order_by(Comment.created_at)
+            select(Comment).where(
+                Comment.status == CommentStatus.APPROVED,
+                (Comment.scheduled_at.is_(None)) | (Comment.scheduled_at <= now),
+            ).order_by(Comment.created_at)
         ).scalars().all()
 
         published = 0
