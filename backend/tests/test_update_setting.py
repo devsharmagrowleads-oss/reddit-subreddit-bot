@@ -22,13 +22,20 @@ class FakeResult:
 
 
 class FakeSession:
-    """In-memory stand-in for the AsyncSession calls update_setting makes."""
+    """In-memory stand-in for the AsyncSession calls update_setting makes.
 
-    def __init__(self, setting):
+    Holds the setting being updated plus any other settings (e.g. the
+    paired min/max delay setting) that update_setting looks up by key.
+    """
+
+    def __init__(self, setting, other_settings=()):
         self.setting = setting
+        self.by_key = {s.key: s for s in other_settings}
+        self.by_key[setting.key] = setting
 
     async def execute(self, query):
-        return FakeResult(self.setting)
+        key = query.whereclause.right.value
+        return FakeResult(self.by_key.get(key))
 
     async def flush(self):
         pass
@@ -37,9 +44,9 @@ class FakeSession:
         pass
 
 
-def update(key, value):
+def update(key, value, other_settings=()):
     setting = Setting(id=1, key=key, value="old", updated_at=datetime(2000, 1, 1))
-    db = FakeSession(setting)
+    db = FakeSession(setting, other_settings)
     result = asyncio.run(update_setting(key=key, data=SettingUpdate(value=value), db=db))
     return result, setting
 
@@ -59,3 +66,37 @@ def test_numeric_setting_rejects_non_integer_value():
 def test_non_numeric_setting_accepts_any_value():
     result, setting = update("ai_tone", "blunt and direct")
     assert result.value == "blunt and direct"
+
+
+def test_rejects_min_comment_delay_above_existing_max():
+    with pytest.raises(HTTPException) as exc_info:
+        update(
+            "min_comment_delay_minutes",
+            "60",
+            other_settings=[Setting(id=2, key="max_comment_delay_minutes", value="30")],
+        )
+    assert exc_info.value.status_code == 400
+
+
+def test_rejects_max_comment_delay_below_existing_min():
+    with pytest.raises(HTTPException) as exc_info:
+        update(
+            "max_comment_delay_minutes",
+            "2",
+            other_settings=[Setting(id=2, key="min_comment_delay_minutes", value="5")],
+        )
+    assert exc_info.value.status_code == 400
+
+
+def test_accepts_min_comment_delay_equal_to_existing_max():
+    result, setting = update(
+        "min_comment_delay_minutes",
+        "30",
+        other_settings=[Setting(id=2, key="max_comment_delay_minutes", value="30")],
+    )
+    assert result.value == "30"
+
+
+def test_accepts_min_comment_delay_when_max_not_yet_set():
+    result, setting = update("min_comment_delay_minutes", "10")
+    assert result.value == "10"

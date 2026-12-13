@@ -32,6 +32,14 @@ NUMERIC_SETTINGS = {
     "posting_hours_end",
 }
 
+# The worker passes these two straight to random.randint(min, max), which
+# raises ValueError if min > max, silently breaking comment generation for
+# every post until someone notices the logs. Reject that combination here.
+DELAY_SETTING_PAIR = {
+    "min_comment_delay_minutes": "max_comment_delay_minutes",
+    "max_comment_delay_minutes": "min_comment_delay_minutes",
+}
+
 
 @router.get("", response_model=List[SettingResponse])
 async def list_settings(db: AsyncSession = Depends(get_db)):
@@ -72,9 +80,27 @@ async def update_setting(key: str, data: SettingUpdate, db: AsyncSession = Depen
 
     if key in NUMERIC_SETTINGS:
         try:
-            int(data.value)
+            new_value = int(data.value)
         except ValueError:
             raise HTTPException(status_code=400, detail=f"Setting '{key}' must be an integer")
+
+        if key in DELAY_SETTING_PAIR:
+            other_key = DELAY_SETTING_PAIR[key]
+            other_result = await db.execute(select(Setting).where(Setting.key == other_key))
+            other_setting = other_result.scalar_one_or_none()
+            other_default = DEFAULT_SETTINGS[other_key]["value"]
+            try:
+                other_value = int(other_setting.value if other_setting else other_default)
+            except ValueError:
+                other_value = int(other_default)
+
+            min_value = new_value if key == "min_comment_delay_minutes" else other_value
+            max_value = other_value if key == "min_comment_delay_minutes" else new_value
+            if min_value > max_value:
+                raise HTTPException(
+                    status_code=400,
+                    detail="min_comment_delay_minutes must not exceed max_comment_delay_minutes",
+                )
 
     setting.value = data.value
     await db.flush()
