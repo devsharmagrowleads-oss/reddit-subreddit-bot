@@ -4,7 +4,7 @@ from pydantic import BaseModel, model_validator
 from app.models.content_source import SourceType
 
 # Field each source type needs before content generation can use it.
-_REQUIRED_FIELD_BY_TYPE = {
+REQUIRED_FIELD_BY_TYPE = {
     SourceType.RSS: "feed_url",
     SourceType.TOPIC: "topic",
     SourceType.SUBREDDIT_SCRAPE: "target_subreddit",
@@ -22,7 +22,7 @@ class SourceCreate(BaseModel):
 
     @model_validator(mode="after")
     def check_required_field_for_type(self) -> "SourceCreate":
-        field = _REQUIRED_FIELD_BY_TYPE.get(self.source_type)
+        field = REQUIRED_FIELD_BY_TYPE.get(self.source_type)
         if field is not None:
             value = getattr(self, field)
             if value is None or not value.strip():
