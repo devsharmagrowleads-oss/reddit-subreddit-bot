@@ -121,6 +121,9 @@ async def publish_post_now(post_id: int, db: AsyncSession = Depends(get_db)):
     post = result.scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
+    if post.status == PostStatus.POSTED:
+        # Submitting again would create a duplicate post on Reddit.
+        raise HTTPException(status_code=409, detail="Post has already been published")
 
     if post.post_type.value == "link" and post.url:
         reddit_result = reddit_service.submit_link_post(post.title, post.url)

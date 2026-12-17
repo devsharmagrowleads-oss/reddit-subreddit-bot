@@ -105,6 +105,9 @@ async def publish_comment_now(comment_id: int, db: AsyncSession = Depends(get_db
     comment = result.scalar_one_or_none()
     if not comment:
         raise HTTPException(status_code=404, detail="Comment not found")
+    if comment.status == CommentStatus.POSTED:
+        # Submitting again would create a duplicate comment on Reddit.
+        raise HTTPException(status_code=409, detail="Comment has already been published")
 
     reddit_result = reddit_service.submit_comment(
         post_id=comment.target_reddit_post_id,
